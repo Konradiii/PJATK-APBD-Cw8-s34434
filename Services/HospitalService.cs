@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PJATK_APBD_Cw8_s34434.DTOs;
+using PJATK_APBD_Cw8_s34434.Exceptions;
 using PJATK_APBD_Cw8_s34434.Infrastructure;
 using PJATK_APBD_Cw8_s34434.Models;
 
@@ -51,5 +52,51 @@ public class HospitalService(HospitalContext ctx) : IHospitalService
                     ))
                     .ToList()
             )).ToListAsync(ct);
+    }
+
+    public async Task CreatePatientBed(string pesel, PatientBedCreateDto dto, CancellationToken ct)
+    {
+        //Sprawdzenie czy BedType istnieje
+        var BedTypeExist = await ctx.BedTypes.AnyAsync(b=>b.Id == dto.bedTypeId, ct);
+        
+        if (!BedTypeExist)
+            throw new NotFoundException("Nie istnieje taki bedType");
+        
+        //Sprawdzenie czy Uzytkownik istnieje
+        
+        var PacjentExist = await ctx.Patients.AnyAsync(p=> p.Pesel == pesel, ct);
+        if (!PacjentExist)
+            throw new NotFoundException("Nie istnieje taki Pacjent");
+        
+        //Sprawdzenie czy Ward istnieje 
+        
+        var wardExist = await ctx.Wards.AnyAsync(w => w.Id == dto.wardId, ct);
+        if (!wardExist)
+            throw new NotFoundException("Nie istnieje taki Ward");
+        
+        //Znajdz lozko 
+        var GoodBed = await ctx.Beds
+            .Where(b=>  b.BedType.Id ==  dto.bedTypeId)
+            .Where(b=> b.Room.Ward.Id ==  dto.wardId)
+            .Where(b => !b.BedAssignments.Any(ba =>
+                ba.From < dto.to && (ba.To == null || ba.To > dto.from)
+            ))
+            .FirstOrDefaultAsync(ct);
+
+        if (GoodBed == null)
+        {
+            throw new NotFoundException("Brak wolnego łóżka danego typu w podanym oddziale i okresie czasu");
+        }
+
+        var bedAssigment = new BedAssignment
+        {
+            PatientPesel = pesel,
+            BedId = GoodBed.Id,
+            From = dto.from,
+            To = dto.to,
+        };
+        await ctx.BedAssignments.AddAsync(bedAssigment, ct);
+        await ctx.SaveChangesAsync(ct);
+
     }
 }
